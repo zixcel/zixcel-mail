@@ -7,10 +7,10 @@ The canonical repository is https://github.com/zixcel/zixcel-mail.
 | --- | --- |
 | `zixcel-mail` | Facade reexporting `core`, `imap`, `smtp`, `message`, `planning` |
 | `zixcel-mail-core` | Explicit endpoints, credentials supplied by owner, TLS/CA verification and wire limits |
-| `zixcel-imap-client` | Verified implicit TLS, password/XOAUTH2, read-only EXAMINE, UIDVALIDITY-bound header reads |
+| `zixcel-imap-client` | Read-only IMAP sessions with verified implicit TLS, password/XOAUTH2 and UIDVALIDITY-bound header reads; parses server replies with `imap-proto` |
 | `zixcel-smtp-client` | Verified implicit TLS or required STARTTLS, authentication/NOOP, explicit one-use SMTP submission |
 | `zixcel-mail-message` | MIME text-message composition and bounded header decoding |
-| `zixcel-mail-planning` | Former planning-only IMAP configuration/plan CLI; it does not connect |
+| `zixcel-mail-planning` | Validates IMAP configuration and generates plans without opening a connection |
 | `runtime/` | Separately licensed optional collector/operator and web-session services; independent PostgreSQL workspace |
 
 The client workspace requires no database, daemon, tenant-wide administration,
@@ -50,10 +50,10 @@ custody. Do not put credentials in arguments, configuration files or logs.
 - Private enterprise CAs are an explicit caller trust decision; there is no
   disable-verification switch. Production trust enrollment is outside the library.
 
-This first client API does not implement POP3, a mail server/MTA, DKIM key management,
+The client API does not implement POP3, a mail server/MTA, DKIM key management,
 attachment extraction, arbitrary IMAP commands, or a native zix mail extension.
-Existing curator folder changes remain in the optional runtime and are not
-implicitly executed by the client facade. MIME summaries are untrusted content,
+The [optional curator runtime](runtime/README.md) owns folder moves. The
+client facade does not perform them. MIME summaries are untrusted content,
 not executable LLM instructions; no HTML rendering or automatic URL fetching occurs.
 
 All crates currently use `publish=false`; source availability does not imply a
