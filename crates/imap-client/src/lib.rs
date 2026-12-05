@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 mod connection;
 mod fetch;
+mod mailbox;
 mod model;
+mod wire;
 pub use model::{Headers, Mailbox, Selection};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -11,7 +13,7 @@ use zixcel_mail_core::{
 type Stream = Bounded<TlsStream<Bounded<TcpStream>>>;
 /// Read-only session. Any failed/timeout operation drops the connection to avoid desynchronization.
 pub struct Client {
-    session: Option<async_imap::Session<Stream>>,
+    session: Option<wire::Session<Stream>>,
     deadline: tokio::time::Instant,
 }
 impl Client {
@@ -46,16 +48,10 @@ impl Client {
     pub async fn examine(&mut self, folder: &str) -> Result<Mailbox> {
         zixcel_mail_core::field(folder, 160)?;
         let mut session = self.session.take().ok_or(Error("imap_session_closed"))?;
-        let result = tokio::time::timeout_at(self.operation_deadline(), async {
-            let m = session
-                .examine(folder)
-                .await
-                .map_err(|_| Error("imap_examine_failed"))?;
-            Ok(Mailbox {
-                messages: m.exists,
-                uid_validity: m.uid_validity.ok_or(Error("uid_validity_missing"))?,
-            })
-        })
+        let result = tokio::time::timeout_at(
+            self.operation_deadline(),
+            mailbox::examine(&mut session, folder),
+        )
         .await
         .map_err(|_| Error("imap_read_timeout"))?;
         if result.is_ok() {
@@ -80,10 +76,14 @@ impl Client {
     }
     pub async fn logout(mut self) -> Result<()> {
         let mut session = self.session.take().ok_or(Error("imap_session_closed"))?;
-        tokio::time::timeout_at(self.operation_deadline(), session.logout())
-            .await
-            .map_err(|_| Error("imap_logout_timeout"))?
-            .map_err(|_| Error("imap_logout_failed"))
+        tokio::time::timeout_at(
+            self.operation_deadline(),
+            session.command("LOGOUT", |_| Ok(())),
+        )
+        .await
+        .map_err(|_| Error("imap_logout_timeout"))?
+        .map(|_| ())
+        .map_err(|_| Error("imap_logout_failed"))
     }
     fn operation_deadline(&self) -> tokio::time::Instant {
         self.deadline
