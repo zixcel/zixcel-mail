@@ -92,3 +92,29 @@ async fn untrusted_tls_is_rejected_before_any_authentication() {
     assert!(Client::connect(&endpoint, &credential()).await.is_err());
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn imap_oauth_error_does_not_resend_token() {
+    let Fixture {
+        listener,
+        config,
+        trust,
+        endpoint,
+    } = Fixture::new().await;
+    let server = tokio::spawn(async move {
+        let mut stream = Fixture::accept(listener, config).await;
+        reply(&mut stream, "* OK Synthetic IMAP\r\n").await;
+        let auth = line(&mut stream).await;
+        assert!(auth.contains(" AUTHENTICATE XOAUTH2"));
+        reply(&mut stream, "+ \r\n").await;
+        assert!(!line(&mut stream).await.trim().is_empty());
+        reply(&mut stream, "+ e30=\r\n").await;
+        assert!(line(&mut stream).await.trim().is_empty());
+    });
+    assert!(
+        Client::connect_with_trust(&endpoint, &credential(), &trust)
+            .await
+            .is_err()
+    );
+    server.await.unwrap();
+}

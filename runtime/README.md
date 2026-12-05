@@ -1,13 +1,9 @@
 # Zixcel Mail optional IMAP curator runtime
 
-Selected IMAP-curator logic is maintained here: collector, domain discovery,
-folder operator, account OAuth/session helper, auth session validation,
-PostgreSQL schema and observability. The MIT LICENSE is retained. The unrelated
-profile/inventory MCP gateway, generated docs, old frontend/deployment, local
-credentials, Git copies and tool caches are not adopted.
-
-This is a separate Rust workspace. The separate zixcel-mail-planning crate remains a
-planning-only package. Every runtime package has `publish = false`.
+This independent Rust workspace owns IMAP collection, domain discovery, folder
+moves, OAuth and session services, and PostgreSQL storage. It does not use the
+root workspace's read-only IMAP client. Every runtime package has
+`publish = false`; see [LICENSE](LICENSE).
 
 ## Configuration
 
@@ -55,7 +51,6 @@ never be reused for deployed services. The fixture verifies SQL migration identi
 repeat application, cross-tenant foreign keys and cascading account deletion.
 Live provider compatibility, application-level tenant authorization and end-to-end
 mail collection/move acceptance remain separate deployment gates.
-Earlier generated reports are not evidence for this modified source.
 
 Database pool and retry settings are required deployment configuration:
 `DATABASE_MAX_CONNECTIONS`, `DATABASE_RETRY_ATTEMPTS`, and
@@ -67,17 +62,13 @@ old checksums requires a separate migration compatibility decision before deploy
 SQLx macro/database-driver generation is not needed.
 Compiler, migration-unit and PostgreSQL acceptance tests remain required.
 
-The runtime depends directly on maintained `sqlx-core` and `sqlx-postgres`, with
-explicit PostgreSQL/JSON/chrono/UUID features. The umbrella package and its
-unused MySQL/SQLite/macro graph are removed; query binding and tenant filters
-are retained. No new database, migration SQL or runtime deployment is introduced.
+Database access uses `sqlx-core` and `sqlx-postgres`. The runtime uses `chrono`
+for timestamps in PostgreSQL and its application services.
 
-The IMAP wrapper pins `imap` 3.0.0-alpha.15 to remove the old nom/lexical-core
-parser's soundness advisory. This is an upstream prerelease; verified implicit
-TLS is established explicitly before reading the greeting. Production server
-compatibility remains a deployment gate. OpenAPI generation uses utoipa 5 and
-Swagger UI 8 to remove the unmaintained proc-macro-error dependency while keeping
-the runtime's current Axum 0.7 API.
+The [runtime IMAP wrapper](services/libs/imap-curator-common/src/imap_client.rs)
+uses the `imap` prerelease pinned in [Cargo.toml](Cargo.toml). It establishes
+verified implicit TLS before reading the server greeting. The auth service uses
+Utoipa and Swagger UI with Axum; dependency versions are defined in the manifest.
 
 The browser session flow requires the browser itself to call `/api/oidc/authorize`
 with cookies enabled (`credentials: "include"` for cross-origin fetch within the
