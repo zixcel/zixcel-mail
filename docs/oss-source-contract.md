@@ -1,6 +1,7 @@
 # OSS source contract: zixcel/zixcel-mail
 
-Check a IMAP mail integration configuration and produce a plan before implementing or enabling the connection.
+Provide read-only IMAP, explicit SMTP submission, message handling and offline
+connection planning. The optional PostgreSQL runtime owns collection and folder moves.
 
 ## Responsibility boundary
 
@@ -40,10 +41,6 @@ Manifest versions and publish flags are declarations, not proof of published ava
 - [.github/workflows/oss-policy.yml](../.github/workflows/oss-policy.yml)
 
 Use the package scripts/owner CI above and the repository README for exact commands. When schema files exist, their canonical validator and consumer must be checked together; deleting a definition on a text search alone is insufficient.
-
-## Acceptance record
-
-Inventory baseline source: `4fab8eb20055da498363eb130f9a9e13abadf52f`. This baseline records observed files and declared interfaces, not a completed audit. Subsequent source changes are accepted at their exact commit with test evidence. Production hosting, account login, secret custody installation and data migration remain outside source-only acceptance.
 
 ## Owned source and acceptance map
 
