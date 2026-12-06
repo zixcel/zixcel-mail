@@ -52,7 +52,7 @@ pub async fn send_once(request: Submission<'_>) -> Result<Receipt> {
     })
     .await;
     let receipt = match effect {
-        Ok(Ok(())) => Receipt {
+        Ok(Ok(_)) => Receipt {
             outcome: Outcome::AcceptedNotDeliveryConfirmed,
             reason: None,
         },

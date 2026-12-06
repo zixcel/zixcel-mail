@@ -1,16 +1,21 @@
-use crate::{Headers, Selection, Stream};
-use futures_util::StreamExt;
+use crate::{
+    Headers, Selection, Stream,
+    mailbox::{examine, mailbox_code},
+    wire::Session,
+};
+use imap_proto::{AttributeValue, MessageSection, Response, SectionPath, Status};
+use std::collections::BTreeSet;
 use zixcel_mail_core::{Error, Result};
+
+const MAX_HEADER: usize = 65_536;
+
 pub(super) async fn headers(
-    session: &mut async_imap::Session<Stream>,
+    session: &mut Session<Stream>,
     folder: &str,
     selection: &Selection,
 ) -> Result<Vec<Headers>> {
-    let mailbox = session
-        .examine(folder)
-        .await
-        .map_err(|_| Error("imap_examine_failed"))?;
-    if mailbox.uid_validity != Some(selection.uid_validity) {
+    let mailbox = examine(session, folder).await?;
+    if mailbox.uid_validity != selection.uid_validity {
         return Err(Error("uid_validity_changed"));
     }
     let set = selection
@@ -19,30 +24,77 @@ pub(super) async fn headers(
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let mut stream = session
-        .uid_fetch(set, "(UID BODY.PEEK[HEADER]<0.65536>)")
-        .await
-        .map_err(|_| Error("imap_fetch_failed"))?;
     let mut result = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    while let Some(item) = stream.next().await {
-        let item = item.map_err(|_| Error("imap_fetch_failed"))?;
-        let uid = item.uid.ok_or(Error("uid_missing"))?;
-        if !selection.uids.contains(&uid) || !seen.insert(uid) {
-            return Err(Error("unexpected_uid"));
-        }
-        let header = item.header().ok_or(Error("header_missing"))?;
-        // A full requested prefix could be truncated. Never present it as a complete header.
-        if header.len() >= 65536 || !header.ends_with(b"\r\n\r\n") {
-            return Err(Error("header_incomplete_or_large"));
-        }
-        result.push(Headers {
-            uid,
-            raw: header.to_vec(),
-        });
-    }
+    let mut seen = BTreeSet::new();
+    let mut validity = Some(selection.uid_validity);
+    let done = session
+        .command(
+            &format!("UID FETCH {set} (UID BODY.PEEK[HEADER]<0.{MAX_HEADER}>)"),
+            |response| {
+                match response {
+                    Response::Fetch(_, attrs) => {
+                        if let Some(item) = read_header(attrs)? {
+                            if !selection.uids.contains(&item.uid) || !seen.insert(item.uid) {
+                                return Err(Error("unexpected_uid"));
+                            }
+                            result.push(item);
+                        }
+                    }
+                    Response::Data {
+                        status: Status::Ok,
+                        outcome,
+                    } => mailbox_code(outcome, &mut validity)?,
+                    Response::Expunge(_) | Response::Vanished { .. } => {
+                        return Err(Error("messages_missing_or_changed"));
+                    }
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    mailbox_code(done, &mut validity)?;
     if result.len() != selection.uids.len() {
         return Err(Error("messages_missing_or_changed"));
     }
     Ok(result)
+}
+
+fn read_header(attrs: Vec<AttributeValue<'static>>) -> Result<Option<Headers>> {
+    let mut uid = None;
+    let mut header = None;
+    for attr in attrs {
+        match attr {
+            AttributeValue::Uid(n) => {
+                if uid.replace(n).is_some() {
+                    return Err(Error("unexpected_uid"));
+                }
+            }
+            AttributeValue::BodySection {
+                section: Some(SectionPath::Full(MessageSection::Header)),
+                index: Some(0),
+                data: Some(bytes),
+            } => {
+                if header.replace(bytes).is_some() {
+                    return Err(Error("unexpected_header"));
+                }
+            }
+            AttributeValue::BodySection { .. } | AttributeValue::Rfc822Header(_) => {
+                return Err(Error("unexpected_header"));
+            }
+            _ => {}
+        }
+    }
+    let Some(header) = header else {
+        // A flags-only unsolicited FETCH is not a requested header.
+        return Ok(None);
+    };
+    let uid = uid.ok_or(Error("uid_missing"))?;
+    if header.len() >= MAX_HEADER || !header.ends_with(b"\r\n\r\n") {
+        return Err(Error("header_incomplete_or_large"));
+    }
+    Ok(Some(Headers {
+        uid,
+        raw: header.into_owned(),
+    }))
 }
